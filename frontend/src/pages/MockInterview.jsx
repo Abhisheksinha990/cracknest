@@ -6,12 +6,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useKeptState } from '../hooks/useKeptState';
 import { useSpeechToText } from '../hooks/useSpeechToText';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { useSearchParams } from 'react-router-dom';
 import {
   Building2, Briefcase, Play, Send, CheckCircle, ShieldAlert,
   History, RotateCcw, AlertTriangle, MessageSquare,
   ChevronDown, ChevronUp, X, Trash2, Loader2, SkipForward, RefreshCw, Lightbulb,
-  Download, Timer, Target, Mic, Square
+  Download, Timer, Target, Mic, Square, Volume2, VolumeX
 } from 'lucide-react';
 import api from '../services/api';
 import { printReport } from '../utils/printReport';
@@ -110,6 +111,16 @@ function ScoreRing({ score, max = 10, size = 96, color = '#00B386' }) {
   );
 }
 
+// An on/off setting remembered in this browser (localStorage)
+function useStoredToggle(key, defaultValue) {
+  const [value, setValue] = useState(() => {
+    const saved = localStorage.getItem(key);
+    return saved === null ? defaultValue : saved === 'true';
+  });
+  const set = v => { setValue(v); localStorage.setItem(key, String(v)); };
+  return [value, set];
+}
+
 export default function MockInterview() {
   const [phase, setPhase] = useKeptState('interview.phase', 'setup');
   const [showHistory, setShowHistory] = useState(false);
@@ -162,17 +173,55 @@ export default function MockInterview() {
 
   const messagesEndRef = useRef(null);
 
-  // Voice answers: spoken words are typed into the answer box
+  // ---- Voice ----
+  // speech: the candidate answers by speaking (speech -> text in the answer box)
+  // voice:  the interviewer reads each question aloud (text -> speech)
+  // They take turns: the mic is never on while the interviewer is talking.
   const speech = useSpeechToText();
+  const voice = useSpeechSynthesis();
+  const [voiceOn, setVoiceOn] = useStoredToggle('cn.interviewerVoice', true);
+  const [autoMic, setAutoMic] = useStoredToggle('cn.autoMic', true);
+  // Last question read aloud, so coming back to this page doesn't repeat it
+  const [spokenQuestion, setSpokenQuestion] = useKeptState('interview.spokenQuestion', '');
+  const inputRef = useRef(input);
+  inputRef.current = input;
+
+  function startListening() {
+    voice.stop(); // pressing Speak interrupts the interviewer
+    speech.start(inputRef.current, setInput);
+  }
+
   function toggleSpeech() {
     if (speech.listening) speech.stop();
-    else speech.start(input, setInput);
+    else startListening();
   }
-  // Turn the microphone off once the question is answered or skipped
+
+  // Read a question aloud; in auto-mic mode, start listening when it finishes
+  function askAloud(text, { thenListen = autoMic } = {}) {
+    speech.stop();
+    voice.speak(text, {
+      onEnd: () => { if (thenListen && speech.supported) speech.start(inputRef.current, setInput); },
+    });
+  }
+
+  // Each new question: read it out. When answered or skipped: stop voice and mic.
   useEffect(() => {
-    if (!currentQuestion) speech.stop();
+    if (!currentQuestion) {
+      speech.stop();
+      voice.stop();
+      return;
+    }
+    if (voiceOn && voice.supported && currentQuestion !== spokenQuestion) {
+      setSpokenQuestion(currentQuestion);
+      askAloud(currentQuestion);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentQuestion]);
+
+  function toggleVoice() {
+    if (voiceOn) voice.stop();
+    setVoiceOn(!voiceOn);
+  }
 
   // Keep the chat scrolled to the newest message
   useEffect(() => {
@@ -599,7 +648,31 @@ export default function MockInterview() {
           <div className="flex-1 flex flex-col bg-zinc-900/50 border border-zinc-800 rounded-2xl overflow-hidden min-h-[500px]">
 
             <div className="p-3.5 bg-zinc-950 border-b border-zinc-800 flex justify-between items-center gap-3 text-xs text-zinc-400">
-              <span className="truncate">{company} · {role}</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="truncate">{company} · {role}</span>
+                {voice.supported && (
+                  <button
+                    type="button"
+                    onClick={toggleVoice}
+                    aria-pressed={voiceOn}
+                    title={voiceOn ? 'Interviewer reads questions aloud. Click to mute.' : 'Turn on to hear each question read aloud'}
+                    className={`shrink-0 flex items-center gap-1 px-2 py-1 rounded-md border cursor-pointer transition-colors ${voiceOn ? 'border-[#00B386]/40 text-[#00B386] bg-[#00B386]/10' : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'}`}
+                  >
+                    {voiceOn ? <Volume2 size={13} /> : <VolumeX size={13} />} Voice
+                  </button>
+                )}
+                {voice.supported && speech.supported && voiceOn && (
+                  <button
+                    type="button"
+                    onClick={() => setAutoMic(!autoMic)}
+                    aria-pressed={autoMic}
+                    title={autoMic ? 'The mic turns on by itself after each question. Click to turn off.' : 'Turn on to start the mic automatically after each question'}
+                    className={`shrink-0 hidden sm:flex items-center gap-1 px-2 py-1 rounded-md border cursor-pointer transition-colors ${autoMic ? 'border-[#00B386]/40 text-[#00B386] bg-[#00B386]/10' : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'}`}
+                  >
+                    <Mic size={12} /> Auto-mic
+                  </button>
+                )}
+              </div>
               <div className="flex items-center gap-3 shrink-0">
                 {currentQuestion && !loading && questionStartedAt && <AnswerTimer key={questionStartedAt} startedAt={questionStartedAt} />}
                 <span className="font-semibold text-[#00B386]">Question {questionNumber} of {TOTAL_QUESTIONS}</span>
@@ -632,6 +705,16 @@ export default function MockInterview() {
                       <span className="block mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#33bb9a]">{m.categoryLabel}</span>
                     )}
                     {m.text}
+                    {m.role === 'model' && voice.supported && (
+                      <button
+                        type="button"
+                        onClick={() => askAloud(m.text, { thenListen: false })}
+                        className="mt-2 flex items-center gap-1 text-[11px] text-zinc-500 hover:text-[#00B386] cursor-pointer"
+                        title="Hear this question again"
+                      >
+                        <Volume2 size={12} /> Listen again
+                      </button>
+                    )}
                     {m.role === 'model' && m.focus && i === messages.length - 1 && currentQuestion && (
                       <span className="block mt-2 pt-2 border-t border-zinc-800 text-[11px] text-zinc-500">
                         <Lightbulb size={11} className="inline mr-1 -mt-0.5 text-amber-400" />A strong answer shows: {m.focus}
@@ -660,6 +743,13 @@ export default function MockInterview() {
               <div ref={messagesEndRef} />
             </div>
 
+            {voice.speaking && !speech.listening && !speech.error && (
+              <div className="px-4 py-2 border-t border-zinc-800 text-xs text-zinc-300 flex items-center gap-2" role="status">
+                <Volume2 size={13} className="text-[#00B386] shrink-0" />
+                <span className="flex-1">Interviewer is speaking…{autoMic && speech.supported ? ' the mic turns on when they finish.' : ''}</span>
+                <button type="button" onClick={voice.stop} className="text-zinc-400 hover:text-white cursor-pointer">Stop voice</button>
+              </div>
+            )}
             {(speech.listening || speech.error) && (
               <div className={`px-4 py-2 border-t border-zinc-800 text-xs flex items-center gap-2 ${speech.error ? 'text-red-400' : 'text-zinc-300'}`} role="status">
                 {speech.error ? (
