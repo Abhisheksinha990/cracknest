@@ -1,7 +1,8 @@
 // Resume routes.
-// Analysis happens in two steps:
-//   1. ats/scorer.js gives a rule-based ATS score (no AI, so it is repeatable)
-//   2. Gemini writes recruiter-style feedback on top (falls back to rule-based tips)
+// Analysis happens in three steps:
+//   1. ats/layout.js measures the PDF's layout: fonts, sizes, alignment, columns, margins
+//   2. ats/scorer.js gives a rule-based ATS score from the text + layout (no AI, so it is repeatable)
+//   3. The AI writes recruiter-style feedback on top (falls back to rule-based tips)
 const express = require('express');
 const multer = require('multer');
 const pdfParse = require('pdf-parse');
@@ -10,6 +11,15 @@ const Resume = require('../models/Resume');
 const { parseJsonLoose } = require('../services/gemini');
 const { askAI } = require('../services/ai'); // Groq first, Gemini as backup
 const { analyzeResume, normalizeText } = require('../services/ats/scorer');
+const { analyzeLayout } = require('../services/ats/layout');
+
+// Layout reading must never break an upload: give up after 10 s or on any error
+function readLayout(buffer) {
+  return Promise.race([
+    analyzeLayout(buffer),
+    new Promise(resolve => setTimeout(() => resolve(null), 10000)),
+  ]).catch(() => null);
+}
 
 const router = express.Router();
 // Keep uploads in memory (we only need the text), max 5 MB, PDF only
@@ -69,10 +79,15 @@ function fallbackFeedback(report) {
 // The ATS score is already fixed; the AI only explains it.
 async function aiFeedback({ text, report, targetRole, targetCompany, jobDescription }) {
   const failing = report.categories.flatMap(c => c.checks).filter(c => c.status !== 'pass').map(c => `- ${c.label}: ${c.detail}`).join('\n');
+  const L = report.layout;
+  const layoutFacts = L
+    ? `Measured layout (facts from the PDF file, not guesses): fonts ${L.fonts.map(f => `${f.family} ${f.share}%`).join(', ')}; body text ${L.bodySize}pt; sizes used ${L.sizesUsed.join('/')}pt; margins left ${L.margins.left}" right ${L.margins.right}" top ${L.margins.top}"; ${L.twoColumn ? 'TWO-COLUMN layout' : 'single column'}; ${Math.round(L.alignedShare * 100)}% of lines start on a consistent left edge; ${L.images} image(s).`
+    : 'Layout could not be measured.';
   const prompt = `You are a senior technical recruiter reviewing a resume for "${targetRole}"${targetCompany ? ` at ${targetCompany}` : ''}.
 An ATS engine already scored it ${report.score}/100 (keyword match ${report.keywords.matchRate}%). Do NOT produce a score.
 Automated findings:
 ${failing || '- none'}
+${layoutFacts}
 Matched keywords: ${report.keywords.matched.map(m => m.name).join(', ') || 'none'}
 Missing keywords: ${report.keywords.missing.slice(0, 12).map(m => m.name).join(', ') || 'none'}
 ${jobDescription ? `Job description:\n${jobDescription.slice(0, 3000)}\n` : ''}
@@ -84,6 +99,7 @@ ${text.slice(0, 6000)}
 
 Rules:
 - Every point must reference something actually in this resume (quote project/company names). No generic advice.
+- For formatting (fonts, alignment, margins, columns), use ONLY the measured layout facts above. Never claim a formatting problem the measurements don't show.
 - bulletRewrites: rewrite up to 3 of the weakest bullets with an action verb + what + how + result. NEVER invent numbers; use placeholders like [X%] or [N users] where a metric is needed.
 - missingSkills: only skills the job description/role clearly needs that the resume lacks (no duplicates of the missing keywords list above).
 Return JSON ONLY:
@@ -125,10 +141,13 @@ router.post('/analyze', auth, upload.single('resume'), async (req, res) => {
   const targetRole = String(req.body.targetRole || '').trim().slice(0, 100) || 'Software Engineer';
   const jobDescription = String(req.body.jobDescription || '').trim().slice(0, 8000);
 
-  // 1) Deterministic ATS score: same resume + same target => same score, AI or not
-  const report = analyzeResume({ text, pages, jobDescription, targetRole });
+  // 1) Layout measured from the PDF itself (null if it can't be read)
+  const layout = await readLayout(req.file.buffer);
 
-  // 2) AI recruiter commentary on top (optional; falls back to rule-based feedback)
+  // 2) Deterministic ATS score: same resume + same target => same score, AI or not
+  const report = analyzeResume({ text, pages, layout, jobDescription, targetRole });
+
+  // 3) AI recruiter commentary on top (optional; falls back to rule-based feedback)
   let feedback;
   let aiUsed = false;
   try {
@@ -151,6 +170,7 @@ router.post('/analyze', auth, upload.single('resume'), async (req, res) => {
     categories: report.categories,
     keywords: report.keywords,
     stats: report.stats,
+    layout: report.layout,
     contact: report.contact,
     sectionsFound: report.sectionsFound,
     detectedSkills: report.detectedSkills,
@@ -180,7 +200,7 @@ router.post('/analyze', auth, upload.single('resume'), async (req, res) => {
     strengths: result.strengths,
     weaknesses: result.weaknesses,
     verdict: result.verdict,
-    breakdown: { grade: report.grade, categories: report.categories, keywords: report.keywords, stats: report.stats, bulletRewrites: result.bulletRewrites, engineVersion: report.engineVersion },
+    breakdown: { grade: report.grade, categories: report.categories, keywords: report.keywords, stats: report.stats, layout: report.layout, bulletRewrites: result.bulletRewrites, engineVersion: report.engineVersion },
     aiFeedback: aiUsed,
   });
 
@@ -228,6 +248,7 @@ router.get('/:id', auth, async (req, res) => {
     categories: b.categories || [],
     keywords: b.keywords || null,
     stats: b.stats || null,
+    layout: b.layout || null,
     bulletRewrites: b.bulletRewrites || [],
     strengths: r.strengths,
     weaknesses: r.weaknesses,

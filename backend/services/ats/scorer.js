@@ -2,14 +2,21 @@
 // Mirrors how commercial scanners (keyword match rate + parse/format/impact checks) grade a resume.
 // The same resume + target always produces the same score: no AI involved in the number.
 //
-// Score out of 100 = Keywords (35) + Impact (30) + Sections (20) + Format (15).
+// Score out of 100 = Keywords (30) + Impact (30) + Sections & Contact (12) + Format & Layout (28).
+// Format & Layout = text checks (11: length, pages, bullet length, clean text, dates)
+//                 + layout measured from the PDF by layout.js (17: fonts, sizes, alignment,
+//                   columns, margins, spacing).
+// Caps: a weak job-description match, or a layout that breaks ATS parsing (two columns,
+// tiny text, decorative fonts), limits the overall score however good the rest is.
 // Entry point: analyzeResume() at the bottom of this file.
 
 const { SKILLS, SOFT_SKILLS, ROLE_BANKS, ACTION_VERBS, WEAK_PHRASES, CLICHES, SECTION_PATTERNS } = require('./skills');
 
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const BULLET_RE = /^\s*([•●▪◦○■□➢➤►▶‣⁃∙·\-–—*]|o\s|\u2022|\uf0b7|\uf0a7|\uf076|\uf0d8)\s*/;
-const DATE_RE = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s*'?\d{2,4}\b|\b\d{1,2}\/\d{4}\b|\b(19|20)\d{2}\s*[-–—to]+\s*((19|20)\d{2}|present|current|now|ongoing)\b|\bpresent\b/i;
+// Dates. No word boundary at the start on purpose: right-aligned dates often come out of the
+// PDF glued to the previous word ("VIT Vellore2022 – 2026", "ZohoMay 2025").
+const DATE_RE = /(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s*'?\d{2,4}\b|\b\d{1,2}\/\d{4}\b|(?<!\d)(19|20)\d{2}\s*[-–—to]+\s*((19|20)\d{2}|present|current|now|ongoing)\b|\bpresent\b/i;
 
 // ── Text helpers ───────────────────────────────────────────────────────────
 // Clean up PDF text: fix ligatures/smart quotes, collapse spaces and blank lines
@@ -165,7 +172,7 @@ function pickRoleBank(role) {
   return ROLE_BANKS.find(b => b.match.test(role || '')) || ROLE_BANKS[ROLE_BANKS.length - 1];
 }
 
-// Keywords (35 pts): how many skills from the job description (or the role bank) the resume has
+// Keywords (30 pts): how many skills from the job description (or the role bank) the resume has
 function scoreKeywords({ text, lower, owner, lines, jobDescription, targetRole }) {
   const resumeSkills = extractSkills(text);
   const resumeSoft = extractSkills(text, SOFT_SKILLS);
@@ -216,9 +223,9 @@ function scoreKeywords({ text, lower, owner, lines, jobDescription, targetRole }
   matched.sort((a, b) => b.weight - a.weight || b.count - a.count);
 
   const ratio = total ? got / total : 0;
-  // A JD match of ~80% is what recruiters treat as "strong"; role banks are broader so 60% suffices.
-  const fullAt = mode === 'jd' ? 0.8 : 0.6;
-  const hardPts = Math.min(1, ratio / fullAt) * 28;
+  // A JD match of ~80% is what recruiters treat as "strong"; role banks are broader, so 75% earns full marks.
+  const fullAt = mode === 'jd' ? 0.8 : 0.75;
+  const hardPts = Math.min(1, ratio / fullAt) * 23;
 
   const softMatched = softTargets.filter(s => resumeSoft[s]);
   const softPts = softTargets.length ? Math.min(1, softMatched.length / Math.min(3, softTargets.length)) * 3 : 3;
@@ -233,7 +240,7 @@ function scoreKeywords({ text, lower, owner, lines, jobDescription, targetRole }
   const checks = [
     {
       id: 'hard-skills', label: mode === 'jd' ? 'Hard skills from the job description' : `Hard skills for ${bank.label} roles`,
-      points: hardPts, max: 28,
+      points: hardPts, max: 23,
       status: ratio >= fullAt ? 'pass' : ratio >= fullAt * 0.6 ? 'warn' : 'fail',
       detail: `${matched.length} of ${targets.length} keywords found (${Math.round(ratio * 100)}% weighted match).`,
       fix: missing.length ? `Add the ones you genuinely have, in your Skills section and inside a project/experience bullet: ${missing.slice(0, 6).map(m => m.name).join(', ')}.` : null,
@@ -253,7 +260,7 @@ function scoreKeywords({ text, lower, owner, lines, jobDescription, targetRole }
   ];
 
   return {
-    pts, max: 35, checks,
+    pts, max: 30, checks,
     keywords: {
       mode, roleLabel: bank.label,
       matchRate: Math.round(ratio * 100),
@@ -265,33 +272,34 @@ function scoreKeywords({ text, lower, owner, lines, jobDescription, targetRole }
   };
 }
 
-// Sections (20 pts): experience/projects, education, skills and contact details present
+// Sections (12 pts): contact details and the standard sections an ATS looks for.
+// These are basics nearly every resume has, so they carry less weight than content and layout.
 function scoreSections({ sections, contact, isTech }) {
   const has = k => !!sections[k];
   const hasExp = has('experience');
   const hasProj = has('projects');
   const checks = [
-    { id: 'email', label: 'Email address', max: 3, points: contact.email ? 3 : 0, status: contact.email ? 'pass' : 'fail',
+    { id: 'email', label: 'Email address', max: 2, points: contact.email ? 2 : 0, status: contact.email ? 'pass' : 'fail',
       detail: contact.email ? contact.email : 'No email address found.', fix: contact.email ? null : 'Add a professional email at the top of your resume.' },
-    { id: 'phone', label: 'Phone number', max: 3, points: contact.phone ? 3 : 0, status: contact.phone ? 'pass' : 'fail',
+    { id: 'phone', label: 'Phone number', max: 2, points: contact.phone ? 2 : 0, status: contact.phone ? 'pass' : 'fail',
       detail: contact.phone ? 'Phone number found.' : 'No phone number found.', fix: contact.phone ? null : 'Add a phone number with country code (e.g. +91 98765 43210).' },
-    { id: 'linkedin', label: 'LinkedIn profile', max: 2, points: contact.linkedin ? 2 : 0, status: contact.linkedin ? 'pass' : 'warn',
+    { id: 'linkedin', label: 'LinkedIn profile', max: 1.5, points: contact.linkedin ? 1.5 : 0, status: contact.linkedin ? 'pass' : 'warn',
       detail: contact.linkedin ? 'LinkedIn found.' : 'No LinkedIn URL found.', fix: contact.linkedin ? null : 'Add your linkedin.com/in/… URL; most recruiters check it.' },
     { id: 'portfolio', label: isTech ? 'GitHub / portfolio link' : 'Portfolio / website', max: 1,
       points: (contact.github || contact.portfolio || !isTech) ? 1 : 0, status: (contact.github || contact.portfolio) ? 'pass' : isTech ? 'warn' : 'pass',
       detail: contact.github ? 'GitHub found.' : contact.portfolio ? 'Portfolio link found.' : 'No GitHub or portfolio link.',
       fix: (contact.github || contact.portfolio || !isTech) ? null : 'Link your GitHub so reviewers can verify your projects.' },
-    { id: 'sec-education', label: 'Education section', max: 3, points: has('education') ? 3 : 0, status: has('education') ? 'pass' : 'fail',
+    { id: 'sec-education', label: 'Education section', max: 1.5, points: has('education') ? 1.5 : 0, status: has('education') ? 'pass' : 'fail',
       detail: has('education') ? `Found "${sections.education.heading}".` : 'No section titled "Education".', fix: has('education') ? null : 'Add an "Education" heading. ATS parsers look for standard titles.' },
-    { id: 'sec-experience', label: 'Experience / internships section', max: 3, points: hasExp ? 3 : hasProj ? 2 : 0, status: hasExp ? 'pass' : hasProj ? 'warn' : 'fail',
+    { id: 'sec-experience', label: 'Experience / internships section', max: 1.5, points: hasExp ? 1.5 : hasProj ? 1 : 0, status: hasExp ? 'pass' : hasProj ? 'warn' : 'fail',
       detail: hasExp ? `Found "${sections.experience.heading}".` : hasProj ? 'No experience section; projects carry the weight (fine for freshers).' : 'No experience or internship section.',
       fix: hasExp ? null : 'Add internships, freelance or open-source work under "Experience" if you have any.' },
-    { id: 'sec-projects', label: 'Projects section', max: 2, points: hasProj ? 2 : hasExp ? 1 : 0, status: hasProj ? 'pass' : hasExp ? 'warn' : 'fail',
+    { id: 'sec-projects', label: 'Projects section', max: 1, points: hasProj ? 1 : hasExp ? 0.5 : 0, status: hasProj ? 'pass' : hasExp ? 'warn' : 'fail',
       detail: hasProj ? `Found "${sections.projects.heading}".` : 'No "Projects" section.', fix: hasProj ? null : 'Add 2–3 projects with the stack used and the result.' },
-    { id: 'sec-skills', label: 'Skills section', max: 3, points: has('skills') ? 3 : 0, status: has('skills') ? 'pass' : 'fail',
+    { id: 'sec-skills', label: 'Skills section', max: 1.5, points: has('skills') ? 1.5 : 0, status: has('skills') ? 'pass' : 'fail',
       detail: has('skills') ? `Found "${sections.skills.heading}".` : 'No section titled "Skills".', fix: has('skills') ? null : 'Add a "Technical Skills" section grouped by Languages / Frameworks / Tools.' },
   ];
-  return { pts: checks.reduce((s, c) => s + c.points, 0), max: 20, checks };
+  return { pts: checks.reduce((s, c) => s + c.points, 0), max: 12, checks };
 }
 
 // Impact (30 pts): numbers in bullets, action verbs, no weak phrases or clichés
@@ -305,7 +313,7 @@ function scoreImpact({ bullets, bulletsDetected, text, keywordResult }) {
   const pronouns = (text.match(/(^|[^A-Za-z])(I|me|my|myself)(?=[^A-Za-z]|$)/g) || []).length;
 
   const avgWords = n ? bullets.reduce((s, b) => s + words(b.text).length, 0) / n : 0;
-  const volume = Math.min(1, n / 6); // one perfect bullet should not earn full marks
+  const volume = Math.min(1, n / 8); // a couple of perfect bullets should not earn full marks
   const qRatio = n ? quantified.length / n : 0;
   const aRatio = n ? action.length / n : 0;
   const qPts = Math.min(1, qRatio / 0.4) * 12 * volume;
@@ -359,14 +367,14 @@ function scoreImpact({ bullets, bulletsDetected, text, keywordResult }) {
   };
 }
 
-// Format (15 pts): length, page count, bullet length, clean text, dates
+// Format, text side (11 pts): length, page count, bullet length, clean text, dates
 function scoreFormat({ text, pages, bullets, sections, owner, lines }) {
   const wc = words(text).length;
-  const lengthPts = wc >= 350 && wc <= 900 ? 5 : (wc >= 250 && wc <= 1100) ? 3 : wc >= 150 ? 1 : 0;
-  const pagePts = !pages || pages <= 2 ? 3 : pages === 3 ? 1 : 0;
+  const lengthPts = wc >= 350 && wc <= 900 ? 3 : (wc >= 250 && wc <= 1100) ? 2 : wc >= 150 ? 1 : 0;
+  const pagePts = !pages || pages <= 2 ? 2 : pages === 3 ? 1 : 0;
   const longBullets = bullets.filter(b => words(b.text).length > 40).length;
   const avgLen = bullets.length ? Math.round(bullets.reduce((s, b) => s + words(b.text).length, 0) / bullets.length) : 0;
-  const bulletPts = !bullets.length ? 0 : longBullets === 0 && avgLen <= 32 ? 3 : longBullets <= 2 ? 2 : 1;
+  const bulletPts = !bullets.length ? 0 : longBullets === 0 && avgLen <= 32 ? 2 : longBullets <= 2 ? 1 : 0.5;
   const junk = (text.match(/\(cid:\d+\)|[\uFFFD\uE000-\uF8FF]/g) || []).length;
   const wordsPerPage = pages ? wc / pages : wc;
   const parseOk = junk < 5 && wordsPerPage >= 120;
@@ -376,16 +384,16 @@ function scoreFormat({ text, pages, bullets, sections, owner, lines }) {
   const datePts = !datedSections.length ? 1 : datesFound.length === datedSections.length ? 2 : 1;
 
   const checks = [
-    { id: 'length', label: 'Resume length', max: 5, points: lengthPts,
-      status: lengthPts === 5 ? 'pass' : lengthPts >= 3 ? 'warn' : 'fail',
+    { id: 'length', label: 'Resume length', max: 3, points: lengthPts,
+      status: lengthPts === 3 ? 'pass' : lengthPts >= 2 ? 'warn' : 'fail',
       detail: `${wc} words${pages ? ` on ${pages} page${pages > 1 ? 's' : ''}` : ''} (ideal: 350–900 words).`,
-      fix: lengthPts === 5 ? null : wc < 350 ? 'Too thin. Add detail on projects, internships and measurable results.' : 'Too long. Cut older or less relevant content.' },
-    { id: 'pages', label: 'Page count', max: 3, points: pagePts, status: pagePts === 3 ? 'pass' : 'fail',
-      detail: pages ? `${pages} page${pages > 1 ? 's' : ''}.` : 'Unknown.', fix: pagePts === 3 ? null : 'Keep it to 1 page as a fresher, 2 at most with experience.' },
-    { id: 'bullet-length', label: 'Concise bullet points', max: 3, points: bulletPts,
-      status: bulletPts === 3 ? 'pass' : bulletPts === 2 ? 'warn' : 'fail',
+      fix: lengthPts === 3 ? null : wc < 350 ? 'Too thin. Add detail on projects, internships and measurable results.' : 'Too long. Cut older or less relevant content.' },
+    { id: 'pages', label: 'Page count', max: 2, points: pagePts, status: pagePts === 2 ? 'pass' : 'fail',
+      detail: pages ? `${pages} page${pages > 1 ? 's' : ''}.` : 'Unknown.', fix: pagePts === 2 ? null : 'Keep it to 1 page as a fresher, 2 at most with experience.' },
+    { id: 'bullet-length', label: 'Concise bullet points', max: 2, points: bulletPts,
+      status: bulletPts === 2 ? 'pass' : bulletPts === 1 ? 'warn' : 'fail',
       detail: bullets.length ? `Average ${avgLen} words per bullet; ${longBullets} over 40 words.` : 'No bullets to measure.',
-      fix: bulletPts === 3 ? null : 'Keep bullets to 1–2 lines (about 15–30 words).' },
+      fix: bulletPts === 2 ? null : 'Keep bullets to 1–2 lines (about 15–30 words).' },
     { id: 'parse', label: 'ATS readability (text extraction)', max: 2, points: parsePts,
       status: parsePts === 2 ? 'pass' : parsePts === 1 ? 'warn' : 'fail',
       detail: parseOk ? 'Text extracted cleanly.' : junk >= 5 ? `${junk} unreadable characters. Icons, special fonts or text-in-images may confuse ATS.` : 'Very little text per page. Is content inside images or text boxes?',
@@ -395,11 +403,117 @@ function scoreFormat({ text, pages, bullets, sections, owner, lines }) {
       detail: datedSections.length ? `Dates found in ${datesFound.length} of ${datedSections.length} dated sections.` : 'No dated sections detected.',
       fix: datePts === 2 ? null : 'Add start–end dates (e.g. "Jun 2024 – Aug 2024") to every role and degree.' },
   ];
-  return { pts: lengthPts + pagePts + bulletPts + parsePts + datePts, max: 15, checks, stats: { words: wc, pages: pages || null, avgBulletWords: avgLen } };
+  return { pts: lengthPts + pagePts + bulletPts + parsePts + datePts, max: 11, checks, stats: { words: wc, pages: pages || null, avgBulletWords: avgLen } };
 }
 
-// Main entry: runs all four scorers and combines them into one report
-function analyzeResume({ text: rawText, pages, jobDescription = '', targetRole = '' }) {
+// Layout (17 pts): measured from the PDF itself (see layout.js): fonts, sizes,
+// alignment, columns, margins and spacing. layout is null when it couldn't be read.
+const inch = n => `${n.toFixed(2).replace(/0$/, '')}"`;
+function scoreLayout(layout, contact) {
+  if (!layout) {
+    const unknown = (id, label, max) => ({ id, label, max, points: max / 2, status: 'warn',
+      detail: 'Could not read the layout of this PDF.', fix: 'Export your resume straight from Word, Google Docs or Overleaf as a PDF (not a scan or "print to image").' });
+    return { pts: 8.5, max: 17, critical: [], checks: [unknown('layout', 'Fonts, alignment and margins', 17)] };
+  }
+  const critical = []; // problems that make ATS parsing unreliable
+  const fonts = layout.fonts.filter(f => f.kind !== 'icon');
+  const body = fonts[0];
+
+  // 1. Number of fonts
+  const nFonts = fonts.length;
+  const fontCountPts = nFonts <= 2 ? 3 : nFonts === 3 ? 1.5 : 0;
+
+  // 2. Font choice
+  const decorative = fonts.filter(f => f.kind === 'decorative');
+  const monoBody = body && body.kind === 'mono' && body.share >= 30;
+  let choicePts = 3;
+  const choiceNotes = [];
+  if (decorative.length) { choicePts = 0; choiceNotes.push(`decorative font${decorative.length > 1 ? 's' : ''}: ${decorative.map(f => f.family).join(', ')}`); critical.push('decorative fonts'); }
+  if (monoBody) { choicePts = Math.min(choicePts, 1); choiceNotes.push(`body text in a code font (${body.family})`); }
+  if (body && body.kind === 'other' && !decorative.length) { choicePts = Math.min(choicePts, 2); choiceNotes.push(`"${body.family}" is not a standard font; check it shows correctly on other computers`); }
+  if (layout.iconFontUsed) { choicePts = Math.max(0, choicePts - 1); choiceNotes.push('icon font used (phone/email icons are invisible to ATS)'); }
+
+  // 3. Font size
+  const bs = layout.bodySize;
+  let sizePts = bs >= 10 && bs <= 12 ? 3 : (bs >= 9.5 && bs <= 13) ? 2 : bs >= 9 ? 1 : 0;
+  const sizeNotes = [`body text ${bs}pt`];
+  if (bs < 9) critical.push('tiny body text');
+  if (layout.tinyShare > 0.1 && bs >= 8.5) { sizePts -= 1; sizeNotes.push(`${Math.round(layout.tinyShare * 100)}% of text is under 8.5pt`); }
+  if (layout.sizesUsed.length > 4) { sizePts -= 1; sizeNotes.push(`${layout.sizesUsed.length} different sizes (${layout.sizesUsed.join(', ')}pt)`); }
+  sizePts = Math.max(0, sizePts);
+
+  // 4. Alignment
+  const a = layout.alignedShare;
+  let alignPts = a >= 0.9 ? 3 : a >= 0.8 ? 2 : a >= 0.7 ? 1 : 0;
+  const alignNotes = [`${Math.round(a * 100)}% of lines start on a consistent left edge`];
+  if (layout.centeredShare > 0.25) { alignPts -= 1.5; alignNotes.push(`${Math.round(layout.centeredShare * 100)}% of body lines are centred`); }
+  if (layout.datesAligned != null && layout.datesAligned < 0.8) { alignPts -= 1; alignNotes.push(`dates don't line up on the right (${Math.round(layout.datesAligned * 100)}% aligned)`); }
+  else if (layout.datesAligned != null) alignNotes.push(`${layout.dateCount} dates right-aligned`);
+  alignPts = Math.max(0, alignPts);
+
+  // 5. Columns
+  const colPts = layout.twoColumn ? 0 : 2;
+  if (layout.twoColumn) critical.push('two-column layout');
+
+  // 6. Margins
+  const m = layout.margins;
+  const sides = [m.left, m.right, m.top].filter(v => v != null);
+  const minM = Math.min(...sides), maxM = Math.max(m.left, m.right);
+  let marginPts = 2;
+  const marginNotes = [`left ${inch(m.left)}, right ${inch(m.right)}, top ${inch(m.top)}`];
+  if (minM < 0.4) { marginPts = 0; marginNotes.push('too tight: text runs close to the edge'); }
+  else if (minM < 0.5) { marginPts = 1; marginNotes.push('a little tight'); }
+  if (maxM > 1.25) { marginPts = Math.min(marginPts, 1); marginNotes.push('very wide margins waste space'); }
+  if (Math.abs(m.left - m.right) > 0.4 && !layout.twoColumn) { marginPts = Math.min(marginPts, 1); marginNotes.push('left and right margins are uneven'); }
+
+  // 7. Spacing and page fill
+  let spacePts = 1;
+  const spaceNotes = [];
+  if (layout.lineSpacing != null) {
+    spaceNotes.push(`line spacing ${layout.lineSpacing}×`);
+    if (layout.lineSpacing < 1.0) { spacePts = 0; spaceNotes.push('lines are cramped'); }
+    else if (layout.lineSpacing > 1.9) { spacePts = 0.5; spaceNotes.push('lines are spread far apart'); }
+  }
+  if (layout.pages === 1 && layout.usedHeight < 0.55) { spacePts = Math.min(spacePts, 0.5); spaceNotes.push(`only ${Math.round(layout.usedHeight * 100)}% of the page is used`); }
+
+  const st = (pts, max) => pts >= max ? 'pass' : pts >= max / 2 ? 'warn' : 'fail';
+  const checks = [
+    { id: 'font-count', label: 'Number of fonts', max: 3, points: fontCountPts, status: st(fontCountPts, 3),
+      detail: `${nFonts} font${nFonts === 1 ? '' : 's'}: ${fonts.map(f => `${f.family} (${f.share}%)`).join(', ')}.`,
+      fix: fontCountPts === 3 ? null : 'Use one font for everything (two at most, e.g. one for headings). Mixed fonts look unplanned.' },
+    { id: 'font-choice', label: 'Font choice', max: 3, points: choicePts, status: st(choicePts, 3),
+      detail: choiceNotes.length ? `${choiceNotes.join('; ')}.` : `${body ? body.family : 'Standard font'} is clean and ATS-safe.`,
+      fix: choicePts === 3 ? null : 'Use a plain font such as Calibri, Arial, Garamond, Cambria or Times New Roman, and write contact details as text instead of icons.' },
+    { id: 'font-size', label: 'Font size', max: 3, points: sizePts, status: st(sizePts, 3),
+      detail: `${sizeNotes.join('; ')}.`,
+      fix: sizePts === 3 ? null : 'Body text at 10–12pt, headings 12–14pt, your name 16–22pt. Avoid going below 9pt to fit more in.' },
+    { id: 'alignment', label: 'Alignment', max: 3, points: alignPts, status: st(alignPts, 3),
+      detail: `${alignNotes.join('; ')}.`,
+      fix: alignPts === 3 ? null : 'Left-align all body text and bullets at the same indent, and put every date at the same right edge (use a right tab stop).' },
+    { id: 'columns', label: 'Single-column layout', max: 2, points: colPts, status: layout.twoColumn ? 'fail' : 'pass',
+      detail: layout.twoColumn ? 'Two-column or sidebar layout detected. Many ATS read straight across the page and mix lines from both columns.' : 'Single column: ATS will read it in the right order.',
+      fix: layout.twoColumn ? 'Move the sidebar content (skills, contact) into normal sections in one column.' : null },
+    { id: 'margins', label: 'Margins', max: 2, points: marginPts, status: st(marginPts, 2),
+      detail: `${marginNotes.join('; ')}.`,
+      fix: marginPts === 2 ? null : 'Keep margins between 0.5" and 1" on every side, the same on left and right.' },
+    { id: 'spacing', label: 'Spacing and page fill', max: 1, points: spacePts, status: st(spacePts, 1),
+      detail: spaceNotes.length ? `${spaceNotes.join('; ')}.` : 'Spacing looks even.',
+      fix: spacePts === 1 ? null : 'Use 1.0–1.15 line spacing with a little space before each section heading.' },
+    { id: 'images', label: 'Photos and graphics', max: 0, points: 0, status: layout.images ? 'warn' : 'pass',
+      detail: layout.images ? `${layout.images} image${layout.images > 1 ? 's' : ''} found. ATS can't read images, so any text or skill bars inside them are lost.` : 'No images.',
+      fix: layout.images ? 'Remove photos, logos and skill bars, or make sure nothing important is only inside an image.' : null },
+  ];
+  if (contact.linkedin || contact.github) {
+    const ok = (!contact.linkedin || layout.linkedinLinked) && (!contact.github || layout.githubLinked);
+    checks.push({ id: 'links', label: 'Clickable links', max: 0, points: 0, status: ok ? 'pass' : 'warn',
+      detail: ok ? 'LinkedIn/GitHub links are clickable.' : 'Your LinkedIn/GitHub is written but not clickable in the PDF.',
+      fix: ok ? null : 'Turn the URLs into hyperlinks before exporting, so recruiters can open them in one click.' });
+  }
+  return { pts: fontCountPts + choicePts + sizePts + alignPts + colPts + marginPts + spacePts, max: 17, checks, critical };
+}
+
+// Main entry: runs all the scorers and combines them into one report
+function analyzeResume({ text: rawText, pages, layout = null, jobDescription = '', targetRole = '' }) {
   const text = normalizeText(rawText);
   const lower = text.toLowerCase();
   const lines = text.split('\n');
@@ -413,12 +527,13 @@ function analyzeResume({ text: rawText, pages, jobDescription = '', targetRole =
   const sec = scoreSections({ sections, contact, isTech });
   const imp = scoreImpact({ bullets, bulletsDetected: detected, text, keywordResult: kw });
   const fmt = scoreFormat({ text, pages, bullets, sections, owner, lines });
+  const lay = scoreLayout(layout, contact);
 
   const categories = [
     { id: 'keywords', label: 'Keyword Match', score: kw.pts, max: kw.max, checks: kw.checks },
     { id: 'impact', label: 'Impact & Content', score: imp.pts, max: imp.max, checks: imp.checks },
     { id: 'sections', label: 'Sections & Contact', score: sec.pts, max: sec.max, checks: sec.checks },
-    { id: 'format', label: 'Format & Readability', score: fmt.pts, max: fmt.max, checks: fmt.checks },
+    { id: 'format', label: 'Format & Layout', score: fmt.pts + lay.pts, max: fmt.max + lay.max, checks: [...lay.checks, ...fmt.checks] },
   ].map(c => ({
     ...c,
     score: Math.round(c.score),
@@ -438,6 +553,17 @@ function analyzeResume({ text: rawText, pages, jobDescription = '', targetRole =
     });
     score = cap;
   }
+  // A layout that breaks ATS parsing (columns, tiny text, decorative fonts) holds the score
+  // back even when the content is strong: the ATS may never see that content correctly.
+  const layoutCap = lay.critical.length >= 2 ? 64 : lay.critical.length === 1 ? 74 : 100;
+  if (score > layoutCap) {
+    categories[3].checks.unshift({
+      id: 'layout-cap', label: 'Layout limits your score', points: 0, max: 0, status: 'fail',
+      detail: `Your overall score is capped at ${layoutCap} because of: ${lay.critical.join(', ')} (raw score was ${score}).`,
+      fix: 'Fix these layout problems and the cap is removed.',
+    });
+    score = layoutCap;
+  }
   const grade = score >= 80 ? 'Excellent' : score >= 65 ? 'Good' : score >= 50 ? 'Needs Work' : 'Poor';
 
   return {
@@ -447,8 +573,9 @@ function analyzeResume({ text: rawText, pages, jobDescription = '', targetRole =
     sectionsFound: Object.keys(sections),
     contact,
     stats: { ...imp.stats, ...fmt.stats },
+    layout,
     weakestBullets: imp.weakestBullets,
-    engineVersion: '2.0',
+    engineVersion: '3.0',
   };
 }
 

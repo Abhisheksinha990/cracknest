@@ -26,6 +26,42 @@ const scoreTone = s => (s >= 80 ? '#00B386' : s >= 65 ? '#22c55e' : s >= 50 ? '#
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 // One expandable score category (Keywords, Impact...) with its individual checks
+// Measured layout facts (from backend/services/ats/layout.js), each with a good / check verdict
+function LayoutGlance({ layout: L }) {
+  const inch = n => (n == null ? '–' : `${n}"`);
+  const body = L.fonts?.[0];
+  const minMargin = Math.min(...[L.margins?.left, L.margins?.right, L.margins?.top].filter(v => v != null));
+  const items = [
+    { label: 'Font', value: L.fonts?.length ? L.fonts.map(f => f.family).join(', ') : '–',
+      ok: L.fonts?.length <= 2 && !L.fonts.some(f => f.kind === 'decorative') },
+    { label: 'Body size', value: L.bodySize ? `${L.bodySize}pt` : '–', ok: L.bodySize >= 10 && L.bodySize <= 12 },
+    { label: 'Margins', value: `${inch(L.margins?.left)} · ${inch(L.margins?.right)} · ${inch(L.margins?.top)}`,
+      ok: minMargin >= 0.5 && Math.max(L.margins?.left, L.margins?.right) <= 1.25 },
+    { label: 'Columns', value: L.twoColumn ? 'Two columns' : 'Single column', ok: !L.twoColumn },
+    { label: 'Alignment', value: `${Math.round((L.alignedShare || 0) * 100)}% consistent`, ok: L.alignedShare >= 0.9 },
+    { label: 'Images', value: L.images ? `${L.images} found` : 'None', ok: !L.images },
+  ];
+  return (
+    <div className="bg-[#111] border border-white/10 rounded-2xl p-6 space-y-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-lg font-bold text-white">Layout at a glance</h3>
+        <span className="text-[11px] text-zinc-500">Measured from your PDF{body ? `, mostly ${body.family}` : ''}</span>
+      </div>
+      <dl className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        {items.map(it => (
+          <div key={it.label} className="rounded-xl border border-zinc-800 bg-zinc-950/60 px-3 py-2.5">
+            <dt className="text-[11px] text-zinc-500 flex items-center gap-1.5">
+              {it.ok ? <CheckCircle2 size={12} className="text-emerald-400" /> : <AlertTriangle size={12} className="text-amber-400" />}
+              {it.label}
+            </dt>
+            <dd className="text-sm text-white mt-0.5 truncate" title={it.value}>{it.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 function CategoryCard({ cat, open, onToggle }) {
   const p = pct(cat.score, cat.max);
   const issues = cat.checks.filter(c => c.status !== 'pass').length;
@@ -374,6 +410,9 @@ export default function ResumeAnalyzer() {
                   <span>No job description was given, so keywords were matched against skills common in {kw.roleLabel} postings. Paste the actual job description to see your real match for a specific job.</span>
                 </div>
               )}
+
+              {/* Measured layout: facts read from the PDF file */}
+              {results.layout && <LayoutGlance layout={results.layout} />}
 
               {/* Category breakdown */}
               {results.categories?.length > 0 && (
