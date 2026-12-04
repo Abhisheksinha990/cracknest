@@ -13,10 +13,13 @@ const app = express();
 const extraOrigins = (process.env.ALLOWED_ORIGINS || '')
   .split(',').map(o => o.trim()).filter(Boolean);
 
+// The website on Vercel (main branch and preview links of the "cracknest" project)
+const VERCEL_SITE = /^https:\/\/cracknest(-[a-z0-9-]+)?-sinhagang\.vercel\.app$/;
+
 app.use(cors({
   origin(origin, cb) {
     // Allow same-origin/non-browser requests, any localhost port (Vite may pick 5174+), and configured origins
-    if (!origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || extraOrigins.includes(origin)) {
+    if (!origin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || extraOrigins.includes(origin) || VERCEL_SITE.test(origin)) {
       return cb(null, true);
     }
     cb(null, false);

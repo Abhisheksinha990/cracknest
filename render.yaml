@@ -1,5 +1,6 @@
 # Render config for CrackNest: one Docker web service that builds the React
-# site and runs the Express API (see Dockerfile). Site and API share one URL.
+# site and runs the Express API (see Dockerfile). The same site is also on
+# Vercel (vercel.json), calling this API at https://cracknest.onrender.com/api.
 # Set MONGODB_URI, JWT_SECRET, GROQ_API_KEY and GEMINI_API_KEY in the dashboard.
 services:
   - type: web
