@@ -1,14 +1,14 @@
-# Render config for the CrackNest backend (Node + Express).
-# Set MONGODB_URI, GEMINI_API_KEY and GROQ_API_KEY in the Render dashboard.
+# Render config for CrackNest: one Docker web service that builds the React
+# site and runs the Express API (see Dockerfile). Site and API share one URL.
+# Set MONGODB_URI, JWT_SECRET, GROQ_API_KEY and GEMINI_API_KEY in the dashboard.
 services:
   - type: web
-    name: cracknest-backend
-    env: node
+    name: cracknest
+    runtime: docker
     region: oregon
     plan: free
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: npm start
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
     envVars:
       - key: MONGODB_URI
         sync: false
@@ -16,15 +16,13 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
-      - key: ALLOWED_ORIGINS
+      - key: FRONTEND_URL
         sync: false
       - key: LINKEDIN_CLIENT_ID
         sync: false
       - key: LINKEDIN_CLIENT_SECRET
         sync: false
       - key: LINKEDIN_REDIRECT_URI
-        sync: false
-      - key: FRONTEND_URL
         sync: false
       - key: JWT_SECRET
         generateValue: true

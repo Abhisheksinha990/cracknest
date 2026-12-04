@@ -65,6 +65,15 @@ app.use('/api', (req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
 });
 
+// In production the built website (frontend/dist) is served from this same server,
+// so the whole app lives at one address. Any non-API path gets index.html and
+// React Router takes it from there.
+const siteDir = process.env.FRONTEND_DIST || path.join(__dirname, '..', 'frontend', 'dist');
+if (require('fs').existsSync(path.join(siteDir, 'index.html'))) {
+  app.use(express.static(siteDir, { maxAge: '1h', index: false }));
+  app.get('*', (req, res) => res.sendFile(path.join(siteDir, 'index.html')));
+}
+
 // Central error handler: always answer with JSON instead of crashing or sending HTML
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
