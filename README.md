@@ -1,118 +1,146 @@
-# 🚀 CrackNest — AI-Powered Interview Preparation Platform
+# CrackNest2 — AI-Powered Placement & Interview Preparation Platform
 
-CrackNest is an end-to-end full-stack web application designed to help job seekers crack tech interviews. It combines AI-driven mock interviews, automated ATS resume analysis, company-specific preparation guides, and tier-based user management into a seamless, high-performance platform.
-
----
-
-## ✨ Features
-
-- 🎯 **AI Mock Interviews**: Conduct interactive, role-specific technical and behavioral mock interviews with instant AI feedback.
-- 📄 **ATS Resume Analyzer**: Upload PDF/DOCX resumes to get real-time ATS compatibility scores, keyword matching, and actionable improvement recommendations.
-- 🏢 **Company Interview Tracks**: Targeted interview questions and preparation blueprints tailored to top tech companies.
-- 🔐 **Authentication & Security**: Robust JWT-based user authentication, role-based access control, and Google OAuth support.
-- ⚡ **Admin Dashboard**: Manage user accounts, review plan upgrade requests, and monitor system analytics.
-- 🎨 **Modern Futuristic UI**: Built with React, Tailwind CSS, Framer Motion, and interactive GLSL shader backgrounds.
+CrackNest is an end-to-end full-stack MERN platform designed to help students and job seekers prepare for campus placements and technical interviews — taking them *"From Resume to Offer Letter"*.
 
 ---
 
-## 🛠️ Tech Stack
+## 📌 About the Project
 
-### **Frontend**
-- **Framework**: React 18 + Vite
-- **Styling**: Tailwind CSS + Custom Animations & Glassmorphism
-- **Routing**: React Router v6
-- **UI Components**: Lucide React, Framer Motion, Canvas GLSL Shaders
-- **Notifications**: React Hot Toast
+### The Problem
+During placement season, students struggle with fragmented preparation tools:
+- One website for resume formatting with generic templates.
+- Another site for standard coding questions without company-specific context.
+- Unstructured mock interviews without objective scoring or immediate feedback.
+- Scattered blogs for company selection processes and syllabus outlines.
 
-### **Backend**
-- **Framework**: Python 3.10+ / FastAPI
-- **ORM & Database**: SQLAlchemy + SQLite (Dev) / PostgreSQL (Prod)
-- **Authentication**: OAuth2 with Password Hashing (`passlib` + `bcrypt`) & PyJWT
-- **Data Validation**: Pydantic v2
-- **Web Server**: Uvicorn
+### The Solution: CrackNest
+CrackNest unifies the entire preparation journey into a single platform:
+1. **Resume ATS Analyzer**: Upload resumes in PDF format, calculate an instant ATS score (0–100), identify missing skills, and track progress across multiple versions.
+2. **Company Hiring Roadmaps**: Search target companies (Google, TCS, Amazon, etc.) to get verified selection rounds, online assessment formats, core topics, and a 4-week preparation plan.
+3. **Adaptive Mock Interviews**: Practice dynamic, 5-question technical interviews. An AI panelist adapts question difficulty based on the candidate's previous answers and scores each answer against a strict 0–10 rubric.
+4. **Analytics & Weak-Spot Detection**: MongoDB aggregation pipelines analyze historical scores, uncover weak topics, generate a customized 7-day study plan, and rank candidates on a placement leaderboard.
 
 ---
 
-## 📁 Repository Structure
+## 🏗️ Project Architecture & How It Works
+
+```
+[ Frontend: React 18 + Vite ]
+           │ (HTTP / JSON + JWT)
+           ▼
+[ Backend: Node.js + Express ]
+       │                │
+       │ (Mongoose/BSON) │ (@google/genai SDK)
+       ▼                ▼
+[ MongoDB Database ]   [ Google Gemini AI Engine ]
+- users                - gemini-3.5-flash-lite
+- interviews           - gemini-3.5-flash
+- resumes              - gemini-flash-lite-latest
+- companies
+- activities
+- badges
+```
+
+### Layer Explanation
+1. **Frontend (`frontend/src/`)**:
+   - Built with React 18, Vite, Tailwind CSS, and Lucide Icons.
+   - Manages user sessions via JWT stored in `localStorage`.
+   - Communicates with backend endpoints through a centralized API client (`services/api.js`).
+
+2. **Backend (`backend/`)**:
+   - Built with Node.js and Express.js.
+   - Implements RESTful routes for auth, interviews, resumes, companies, and analytics.
+   - Uses `multer` and `pdf-parse` for in-memory resume processing.
+   - Integrates Google Gemini with a multi-model fallback pool (`gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-flash-lite-latest`) and exponential backoff to ensure 100% uptime even during AI demand spikes.
+
+3. **Database (`database/` & `backend/models/`)**:
+   - Powered by MongoDB with Mongoose ODM.
+   - Stores 6 structured collections:
+     - **`users`**: Profiles, hashed passwords (bcrypt), and daily streak counts.
+     - **`interviews`**: Saved sessions with **bounded embedded** question/answer pairs.
+     - **`resumes`**: ATS analysis results and extracted keyword sets.
+     - **`companies`**: Cached hiring roadmaps with text index searching.
+     - **`activities`**: Audit logs with TTL auto-expiration (30 days).
+     - **`badges`**: Earned achievements (`First Interview`, `ATS Champion`).
+
+4. **Analytics Pipelines (`backend/routes/analytics.js`)**:
+   - Uses `$facet` to calculate score trends and company readiness in a single pass.
+   - Uses `$unwind` on embedded question arrays to isolate low-scoring areas.
+   - Uses `$lookup` to join candidate scores with user profiles for the 30-day leaderboard.
+
+---
+
+## 📁 Project Structure
 
 ```text
 cracknest/
-├── backend/
-│   ├── routers/            # FastAPI route handlers (auth, admin, interviews)
-│   ├── database.py         # SQLAlchemy engine & session setup (PostgreSQL & SQLite)
-│   ├── main.py             # FastAPI entry point & CORS configuration
-│   ├── models.py           # Database models (User, Interview, UpgradeRequest)
-│   ├── schemas.py          # Pydantic request/response schemas
-│   ├── requirements.txt    # Python dependencies
-│   └── render.yaml         # Render Deployment Blueprint
-├── frontend/
-│   ├── src/
-│   │   ├── api/            # Axios API client setup
-│   │   ├── components/     # Reusable UI components & Layouts
-│   │   ├── context/        # Auth Context provider
-│   │   ├── pages/          # Landing, Auth, Dashboard, Resume Analyzer, etc.
-│   │   └── utils/          # PDF/File parser utilities
-│   ├── public/
-│   │   └── _redirects      # Netlify SPA fallback routing configuration
-│   ├── netlify.toml        # Netlify deployment configuration
-│   └── package.json        # Frontend dependencies & scripts
-├── DEPLOYMENT.md           # Step-by-step production deployment guide
-├── render.yaml             # Render infrastructure blueprint
-├── netlify.toml            # Netlify build & redirect rules
-└── README.md               # Project documentation
+├── backend/                    Node + Express API (port 5000)
+│   ├── server.js               Entry point: sets up Express and mounts all routes
+│   ├── .env.example            Copy to .env and fill in your keys
+│   ├── config/
+│   │   └── db.js               MongoDB connection
+│   ├── routes/                 One file per API area (/api/...)
+│   │   ├── auth.js             Signup, login, current user, daily streak
+│   │   ├── interviews.js       Mock interview: questions, grading, history
+│   │   ├── resumes.js          Resume upload + ATS analysis
+│   │   ├── companies.js        Company check + AI prep roadmaps
+│   │   ├── analytics.js        Progress, weak spots, leaderboard
+│   │   └── stats.js            Public totals shown on the home page
+│   ├── services/               Business logic (no HTTP code)
+│   │   ├── gemini.js           The only place that calls the Gemini AI
+│   │   ├── ats/                Rule-based ATS resume scorer + skill lists
+│   │   └── interview/          Interview plan, company styles, fallback questions
+│   ├── models/                 Mongoose schemas (one per collection)
+│   ├── middleware/             Login check (auth.js) + async error handling
+│   └── utils/                  Small helpers (link checker)
+│
+├── frontend/                   React + Vite app (port 5173)
+│   └── src/
+│       ├── main.jsx            Entry point
+│       ├── App.jsx             Routes + logged-in user
+│       ├── index.css           Global styles (dark + light theme)
+│       ├── pages/              One file per page (Home, Login, ResumeAnalyzer...)
+│       ├── components/         Shared UI (Navbar, AuthLayout)
+│       ├── services/api.js     All calls to the backend go through here
+│       └── hooks/useTheme.js   Dark / light mode
+│
+├── database/                   MongoDB practice scripts, sample data, seed.js
+├── docs/                       Project docs (deployment, schema, indexes, viva notes)
+├── scripts/                    Helper scripts (PUSH_NOW.bat)
+└── netlify.toml, render.yaml, vercel.json   Deploy configs (must stay in the root)
 ```
 
 ---
 
-## 🚀 Quick Start (Local Development)
+## 🚀 How to Run the Project
 
-### 1. Prerequisites
-- **Node.js** (v18+)
-- **Python** (v3.10+)
+### Prerequisites
+- Node.js (v18+)
+- MongoDB running locally on `mongodb://127.0.0.1:27017`
 
-### 2. Clone the Repository
-```bash
-git clone https://github.com/Abhisheksinha990/cracknest.git
-cd cracknest
-```
-
-### 3. Setup Backend (FastAPI)
+### Step 1: Start Backend
 ```bash
 cd backend
-python -m venv venv
-
-# On Windows:
-venv\Scripts\activate
-# On macOS/Linux:
-# source venv/bin/activate
-
-pip install -r requirements.txt
-python main.py
+npm install
+npm start
 ```
-> The API server will start running locally at `http://127.0.0.1:5000` with interactive API docs at `http://127.0.0.1:5000/docs`.
+*Backend will run on `http://localhost:5000` (`db connected`).*
 
-### 4. Setup Frontend (React + Vite)
-In a new terminal window:
+### Step 2: Start Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-> The web application will open at `http://localhost:5173`.
+*Frontend will run on `http://localhost:5173`.*
 
----
+### Step 3: (Optional) Seed Sample Data
+```bash
+node database/seed.js
+```
 
-## 🌐 Production Deployment Guide
-
-CrackNest is configured for automated single-click deployment using **Render** and **Netlify**:
-
-- **Frontend**: Deployed on **Netlify** using [`netlify.toml`](file:///c:/Users/Abhishek%20sinha/Documents/cracknest/netlify.toml).
-- **Backend & DB**: Deployed on **Render** using [`render.yaml`](file:///c:/Users/Abhishek%20sinha/Documents/cracknest/render.yaml) & Render PostgreSQL.
-
-For detailed step-by-step instructions, see [`DEPLOYMENT.md`](file:///c:/Users/Abhishek%20sinha/Documents/cracknest/DEPLOYMENT.md).
-
----
-
-## 📜 License
-
-This project is licensed under the [MIT License](LICENSE).
+### Step 4: Run MongoDB Practical Scripts
+To execute all slide-aligned MongoDB practical scripts in `mongosh`:
+```bash
+mongosh "mongodb://127.0.0.1:27017/cracknest" database/scripts/run_all.js
+```

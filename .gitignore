@@ -33,3 +33,6 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Coursework sample data (contains emails and password hashes): kept local only
+database/data/

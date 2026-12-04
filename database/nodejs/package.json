@@ -1,0 +1,13 @@
+{
+  "name": "cracknest-mongodb-nodejs",
+  "version": "1.0.0",
+  "description": "CSE494 Node.js MongoDB practical using Mongoose",
+  "main": "crud.js",
+  "scripts": {
+    "connect": "node connect.js",
+    "crud": "node crud.js"
+  },
+  "dependencies": {
+    "mongoose": "^8.0.0"
+  }
+}

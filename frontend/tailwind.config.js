@@ -1,4 +1,12 @@
 /** @type {import('tailwindcss').Config} */
+
+// Neutral colors read from CSS variables (see src/index.css) so the whole UI
+// flips between dark and light themes, including hover/focus/opacity variants.
+const themed = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+const neutralScale = Object.fromEntries(
+  [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].map(step => [step, themed(`zinc-${step}`)])
+);
+
 export default {
   content: [
     "./index.html",
@@ -14,6 +22,10 @@ export default {
         'gradient-conic': 'conic-gradient(var(--tw-gradient-stops))',
       },
       colors: {
+        white: themed('white'),
+        black: themed('black'),
+        zinc: neutralScale,
+        gray: neutralScale,
         blue: {
           50: '#e6f7f3',
           100: '#cceee6',
