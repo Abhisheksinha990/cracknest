@@ -5,12 +5,13 @@
 // All AI work happens on the backend (see backend/routes/interviews.js).
 import React, { useState, useEffect, useRef } from 'react';
 import { useKeptState } from '../hooks/useKeptState';
+import { useSpeechToText } from '../hooks/useSpeechToText';
 import { useSearchParams } from 'react-router-dom';
 import {
   Building2, Briefcase, Play, Send, CheckCircle, ShieldAlert,
   History, RotateCcw, AlertTriangle, MessageSquare,
   ChevronDown, ChevronUp, X, Trash2, Loader2, SkipForward, RefreshCw, Lightbulb,
-  Download, Timer, Target
+  Download, Timer, Target, Mic, Square
 } from 'lucide-react';
 import api from '../services/api';
 import { printReport } from '../utils/printReport';
@@ -160,6 +161,18 @@ export default function MockInterview() {
   const [pendingRetry, setPendingRetry] = useKeptState('interview.pendingRetry', null);
 
   const messagesEndRef = useRef(null);
+
+  // Voice answers: spoken words are typed into the answer box
+  const speech = useSpeechToText();
+  function toggleSpeech() {
+    if (speech.listening) speech.stop();
+    else speech.start(input, setInput);
+  }
+  // Turn the microphone off once the question is answered or skipped
+  useEffect(() => {
+    if (!currentQuestion) speech.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentQuestion]);
 
   // Keep the chat scrolled to the newest message
   useEffect(() => {
@@ -349,6 +362,7 @@ export default function MockInterview() {
     if (e) e.preventDefault();
     const userText = input.trim();
     if (!userText || loading || !currentQuestion) return;
+    speech.stop();
     const timeTaken = questionStartedAt ? Math.round((Date.now() - questionStartedAt) / 1000) : 0;
     setErrorMsg('');
     setMessages(prev => [...prev, { role: 'user', text: userText }]);
@@ -646,18 +660,52 @@ export default function MockInterview() {
               <div ref={messagesEndRef} />
             </div>
 
+            {(speech.listening || speech.error) && (
+              <div className={`px-4 py-2 border-t border-zinc-800 text-xs flex items-center gap-2 ${speech.error ? 'text-red-400' : 'text-zinc-300'}`} role="status">
+                {speech.error ? (
+                  <>
+                    <AlertTriangle size={13} className="shrink-0" />
+                    <span className="flex-1">{speech.error}</span>
+                    <button type="button" onClick={speech.clearError} aria-label="Dismiss" className="cursor-pointer hover:text-white"><X size={14} /></button>
+                  </>
+                ) : (
+                  <>
+                    <span className="relative flex h-2.5 w-2.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500" />
+                    </span>
+                    Listening… speak your answer, then press Stop or Send. You can edit the text before sending.
+                  </>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleSend} className="p-3 bg-zinc-950 border-t border-zinc-800 flex gap-2 items-end">
               <textarea
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={currentQuestion ? 'Type your answer in detail... (Enter to send, Shift+Enter for new line)' : 'Waiting for the next question...'}
+                placeholder={!currentQuestion ? 'Waiting for the next question...' : speech.listening ? 'Start speaking…' : 'Type or press Speak to answer out loud (Enter to send, Shift+Enter for new line)'}
                 disabled={loading || !currentQuestion}
                 rows={3}
                 aria-label="Your answer"
                 className="flex-1 resize-none bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-2.5 text-xs md:text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#00B386] disabled:opacity-60"
               />
               <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={toggleSpeech}
+                  disabled={!speech.supported || loading || !currentQuestion}
+                  aria-pressed={speech.listening}
+                  title={!speech.supported ? 'Voice input works in Chrome, Edge and Safari' : speech.listening ? 'Stop voice input' : 'Answer by speaking'}
+                  className={`px-5 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed border ${
+                    speech.listening
+                      ? 'bg-red-500/15 border-red-500/50 text-red-400 hover:bg-red-500/25'
+                      : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-800'
+                  }`}
+                >
+                  {speech.listening ? <><Square size={13} /> Stop</> : <><Mic size={14} /> Speak</>}
+                </button>
                 <button
                   type="submit"
                   disabled={loading || !input.trim() || !currentQuestion}
