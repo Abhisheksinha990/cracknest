@@ -70,12 +70,12 @@ export default function Home({ user }) {
     <div className="flex flex-col min-h-screen w-full">
       {/* Intro */}
       <section className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-32 pb-16">
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-12 xl:gap-20 items-center">
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_400px] gap-12 xl:gap-20 items-center">
         <div>
         <p className="text-sm font-medium text-[#00B386] mb-4">
           {user ? `Hi ${firstName}, good to see you again.` : 'From resume to offer letter'}
         </p>
-        <h1 className="text-4xl sm:text-5xl xl:text-6xl font-bold text-white leading-[1.1] max-w-3xl">
+        <h1 className="text-4xl sm:text-5xl xl:text-6xl font-bold text-white leading-[1.1] max-w-3xl text-balance">
           {user
             ? 'Pick up where you left off.'
             : 'Get ready for placement interviews, one step at a time.'}
