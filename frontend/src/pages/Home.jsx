@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
-import { ProgressCard, SampleReportCard } from '../components/HomeCards';
+import { ProgressCard, ScoringCard } from '../components/HomeCards';
 import { ArrowRight, FileText, Map as MapIcon, MessageSquare } from 'lucide-react';
 
 // [key in /api/stats response, label]
@@ -110,8 +110,8 @@ export default function Home({ user }) {
 
         </div>
 
-        {/* Right side: the user's own numbers, or an example report for visitors */}
-        {user ? <ProgressCard /> : <SampleReportCard />}
+        {/* Right side: the user's own numbers, or how scoring works for visitors */}
+        {user ? <ProgressCard /> : <ScoringCard />}
         </div>
 
         {/* Live numbers from the database ("–" while loading or if the server is down) */}

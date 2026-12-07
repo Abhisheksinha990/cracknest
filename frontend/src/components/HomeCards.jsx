@@ -1,9 +1,9 @@
 // Cards on the right side of the home page.
 //   ProgressCard     -> logged-in users: their real scores and what to do next
-//   SampleReportCard -> visitors: an example of a resume report (clearly labelled)
+//   ScoringCard      -> visitors: how a resume is scored (the real weights)
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, AlertTriangle, CheckCircle2, Flame } from 'lucide-react';
+import { ArrowRight, Flame, LayoutTemplate, ListChecks, Search, TrendingUp } from 'lucide-react';
 import api from '../services/api';
 
 const cardClass = 'w-full rounded-xl border border-zinc-800 bg-zinc-900 p-6 shadow-sm';
@@ -93,77 +93,45 @@ export function ProgressCard() {
   );
 }
 
-// Score ring in the corner of the sample resume
-function ScoreRing({ score }) {
-  const r = 26, c = 2 * Math.PI * r;
-  return (
-    <div className="relative w-16 h-16 shrink-0" role="img" aria-label={`Example ATS score: ${score} out of 100`}>
-      <svg viewBox="0 0 64 64" className="w-full h-full -rotate-90" aria-hidden>
-        <circle cx="32" cy="32" r={r} fill="none" strokeWidth="5" className="stroke-zinc-800" />
-        <circle cx="32" cy="32" r={r} fill="none" strokeWidth="5" strokeLinecap="round" stroke="#00B386" strokeDasharray={`${(c * score) / 100} ${c}`} />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-lg font-bold text-white tabular">{score}</span>
-    </div>
-  );
-}
+// The real scoring weights (keep in step with backend/services/ats/scorer.js)
+const SCORE_PARTS = [
+  { icon: Search, label: 'Keywords', points: 30, desc: 'Skills the role or job description asks for' },
+  { icon: TrendingUp, label: 'Impact', points: 30, desc: 'Numbers, results and strong action verbs' },
+  { icon: LayoutTemplate, label: 'Format and layout', points: 28, desc: 'Fonts, alignment, margins and columns' },
+  { icon: ListChecks, label: 'Sections and contact', points: 12, desc: 'Education, projects, email and links' },
+];
 
-function SampleSection({ title, children }) {
+// Visitors: how a resume is scored
+export function ScoringCard() {
   return (
-    <section className="mt-5">
-      <h3 className="text-xs font-semibold text-white border-b border-zinc-700 pb-1 mb-2">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-// A made-up resume with the kind of mark-up the resume check gives
-export function SampleReportCard() {
-  return (
-    <figure className="w-full">
-      <div className="rounded-lg border border-zinc-800 bg-zinc-900 shadow-xl shadow-zinc-500/10 px-6 sm:px-7 pt-6 pb-24">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xl font-bold text-white">Ananya Rao</p>
-            <p className="text-xs text-zinc-400 mt-1">Software Engineer, Pune</p>
-            <p className="text-xs text-zinc-500 mt-0.5">ananya@example.com</p>
-          </div>
-          <div className="flex flex-col items-center gap-1">
-            <ScoreRing score={72} />
-            <span className="text-xs text-zinc-400">ATS score</span>
-          </div>
+    <aside className="w-full rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl shadow-zinc-500/10 overflow-hidden">
+      <div className="flex items-end justify-between gap-4 px-6 sm:px-7 py-6 bg-[#00664d]">
+        <div>
+          <h2 className="text-lg font-semibold text-[#fff]">How your resume is scored</h2>
+          <p className="mt-1 text-sm text-[#d5f2e8]">Same resume, same score, every time</p>
         </div>
-
-        <SampleSection title="Skills">
-          <p className="text-xs text-zinc-400 leading-relaxed">
-            Java, React, Node.js, MongoDB, Git
-            <span className="ml-2 whitespace-nowrap rounded border border-dashed border-amber-500 px-1.5 py-0.5 text-amber-500">+ Docker</span>
-          </p>
-        </SampleSection>
-
-        <SampleSection title="Projects">
-          <p className="text-xs font-medium text-zinc-300">Campus Event Portal</p>
-          <ul className="mt-1.5 space-y-2 text-xs text-zinc-400 leading-relaxed">
-            <li className="flex gap-2">
-              <CheckCircle2 size={14} className="shrink-0 mt-0.5 text-[#00B386]" />
-              Cut page load time by 40% with image caching
-            </li>
-            <li className="flex gap-2 -mx-2 px-2 py-1.5 rounded bg-amber-500/15 text-zinc-200">
-              <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-500" />
-              Worked on the login and registration module
-            </li>
-          </ul>
-        </SampleSection>
-      </div>
-
-      {/* The suggested fix, overlapping the bottom of the page like a sticky comment */}
-      <div className="relative -mt-20 ml-6 sm:ml-12 rounded-lg border border-zinc-700 bg-zinc-900 shadow-lg p-4">
-        <p className="text-xs font-semibold text-[#00B386]">Suggested rewrite</p>
-        <p className="mt-1.5 text-sm text-white leading-relaxed">
-          Built login and registration with JWT, used by <span className="whitespace-nowrap rounded bg-[#00B386]/15 px-1 text-[#00B386] font-medium">[N students]</span>
+        <p className="shrink-0 text-right leading-none text-[#fff]">
+          <span className="block text-4xl font-bold tabular">100</span>
+          <span className="block mt-1 text-xs text-[#d5f2e8]">points</span>
         </p>
-        <p className="mt-2 text-xs text-zinc-500">Says what you did, how, and the result.</p>
       </div>
-      <figcaption className="mt-3 text-xs text-zinc-500 text-right">Example resume check</figcaption>
-    </figure>
+      <ul className="px-6 sm:px-7 py-6 space-y-5">
+        {SCORE_PARTS.map(({ icon: Icon, label, points, desc }) => (
+          <li key={label} className="flex gap-4">
+            <span className="shrink-0 w-10 h-10 rounded-lg bg-[#00B386]/10 text-[#00B386] flex items-center justify-center" aria-hidden><Icon size={19} /></span>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-sm font-semibold text-white">{label}</h3>
+                <span className="text-sm font-semibold text-white tabular">{points}</span>
+              </div>
+              <p className="text-xs text-zinc-400 mt-0.5">{desc}</p>
+              <div className="mt-2 h-1.5 rounded-full bg-zinc-800" aria-hidden>
+                <div className="h-full rounded-full bg-[#00B386]" style={{ width: `${points}%` }} />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </aside>
   );
 }
